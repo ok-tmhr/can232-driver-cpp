@@ -49,6 +49,8 @@ enum class Bitrate : uint8_t {
   B1000K = '8',
 };
 
+enum class FrameFormat { STANDARD, EXTENDED };
+
 template <class E>
 concept Uint8Enum =
     std::is_enum_v<E> && std::same_as<std::underlying_type_t<E>, uint8_t>;
@@ -78,7 +80,8 @@ struct Packet {
     return *this;
   }
 
-  template <size_t N> constexpr Packet hex(const std::array<uint8_t, N> &data) {
+  template <size_t N>
+  constexpr Packet &hex(const std::array<uint8_t, N> &data) {
     for (const auto &d : data) {
       hex<2>(d);
     }
@@ -86,23 +89,9 @@ struct Packet {
   }
 
   template <Uint8Enum E> constexpr Packet &put(E v) {
-    put(static_cast<uint8_t>(v));
-    return *this;
+    return put(static_cast<uint8_t>(v));
   }
 };
-
-namespace detail {
-
-constexpr Packet cmd(char c, const std::array<uint8_t, 4> &r) {
-  Packet p{};
-  p.put(c);
-  for (const auto &v : r) {
-    p.hex<2>(v);
-  }
-  return p.end();
-}
-
-} // namespace detail
 
 constexpr Packet encode_open() { return Packet('O').end(); }
 constexpr Packet encode_listen() { return Packet('L').end(); }
@@ -148,7 +137,7 @@ template <uint16_t ID, uint8_t DLC> constexpr Packet encode_transmit_rtr() {
   return Packet('r').hex<3>(ID).hex<1>(DLC).end();
 }
 
-template <uint32_t ID, uint8_t DLC> constexpr Packet encode_transmit_rtr() {
+template <uint32_t ID, uint8_t DLC> constexpr Packet encode_transmit_rtr_ext() {
   return Packet('R').hex<8>(ID).hex<1>(DLC).end();
 }
 
@@ -158,7 +147,7 @@ constexpr Packet encode_transmit(const std::array<uint8_t, DLC> data) {
 }
 
 template <uint32_t ID, uint8_t DLC>
-constexpr Packet encode_transmit(const std::array<uint8_t, DLC> data) {
+constexpr Packet encode_transmit_ext(const std::array<uint8_t, DLC> data) {
   return Packet('T').hex<8>(ID).hex<1>(DLC).hex(data).end();
 }
 
