@@ -1,209 +1,163 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 
 namespace can {
 
 constexpr uint8_t CR = '\r';
 
-constexpr uint8_t AUTO_STARTUP_DEFAULT = 0;
-constexpr uint8_t AUTO_STARTUP_NORMAL = 1;
-constexpr uint8_t AUTO_STARTUP_LISTEN = 2;
+enum class AutoStartup : uint8_t {
+  DEFAULT = '0',
+  NORMAL = '1',
+  LISTEN = '2',
+};
 
-constexpr uint8_t SET_TIME_STAMP_OFF = 0;
-constexpr uint8_t SET_TIME_STAMP_ON = 1;
+enum class Flag : uint8_t {
+  OFF = '0',
+  ON = '1',
+};
 
-constexpr uint8_t SETUP_UART_B230400 = 0;
-constexpr uint8_t SETUP_UART_B115200 = 1;
-constexpr uint8_t SETUP_UART_B57600 = 2;
-constexpr uint8_t SETUP_UART_B38400 = 3;
-constexpr uint8_t SETUP_UART_B19200 = 4;
-constexpr uint8_t SETUP_UART_B9600 = 5;
-constexpr uint8_t SETUP_UART_B2400 = 6;
+enum class UARTBaud : uint8_t {
+  B230400 = '0',
+  B115200 = '1',
+  B57600 = '2',
+  B38400 = '3',
+  B19200 = '4',
+  B9600 = '5',
+  B2400 = '6',
+};
 
-constexpr uint8_t DUAL_FILTER_MODE = 0;
-constexpr uint8_t SINGLE_FILTER_MODE = 1;
+enum class FilterMode : uint8_t {
+  DUAL = '0',
+  SINGLE = '1',
+};
 
-constexpr uint8_t SET_AUTO_POLL_OFF = 0;
-constexpr uint8_t SET_AUTO_POLL_ON = 1;
+enum class Bitrate : uint8_t {
+  B10K = '0',
+  B20K = '1',
+  B50K = '2',
+  B100K = '3',
+  B125K = '4',
+  B250K = '5',
+  B500K = '6',
+  B800K = '7',
+  B1000K = '8',
+};
 
-constexpr uint8_t SETUP_10KB = 0;
-constexpr uint8_t SETUP_20KB = 1;
-constexpr uint8_t SETUP_50KB = 2;
-constexpr uint8_t SETUP_100KB = 3;
-constexpr uint8_t SETUP_125KB = 4;
-constexpr uint8_t SETUP_250KB = 5;
-constexpr uint8_t SETUP_500KB = 6;
-constexpr uint8_t SETUP_800KB = 7;
-constexpr uint8_t SETUP_1MB = 8;
+struct Packet {
+  static constexpr size_t MAX_SIZE = 27;
+  std::array<uint8_t, MAX_SIZE> buf{};
+  uint8_t size = 0;
 
-constexpr uint8_t DLC0 = 0;
-constexpr uint8_t DLC1 = 1;
-constexpr uint8_t DLC2 = 2;
-constexpr uint8_t DLC3 = 3;
-constexpr uint8_t DLC4 = 4;
-constexpr uint8_t DLC5 = 5;
-constexpr uint8_t DLC6 = 6;
-constexpr uint8_t DLC7 = 7;
-constexpr uint8_t DLC8 = 8;
+  constexpr std::span<const uint8_t> bytes() const {
+    return {buf.data(), size};
+  }
 
-constexpr std::array<const uint8_t, 16> HEX_DIGITS = {
-    '0', '1', '2', '3', '4', '5', '6', '7',
-    '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'};
+  constexpr Packet &put(uint8_t c) {
+    buf[size++] = c;
+    return *this;
+  }
 
-inline uint8_t to_hex(const uint8_t value) { return HEX_DIGITS[value & 0x0F]; }
+  template <size_t Digits> constexpr Packet &hex(uint32_t v) {
+    for (size_t i = Digits; i-- > 0;) {
+      put("0123456789ABCDEF"[(v >> (4 * i)) & 0xF]);
+    }
+    return *this;
+  }
+};
 
-inline void append_hex1(std::span<uint8_t> command, const uint8_t value,
-                        const size_t offset) {
-  command[offset] = to_hex((value & 0x0F));
+namespace detail {
+constexpr Packet cmd(char c) { return Packet{}.put(c).put(CR); }
+template <class E>
+concept Uint8Enum =
+    std::is_enum_v<E> && std::same_as<std::underlying_type_t<E>, uint8_t>;
+template <Uint8Enum E> constexpr Packet cmd(char c, E v) {
+  return Packet{}.put(c).put(static_cast<uint8_t>(v)).put(CR);
 }
 
-inline void append_hex2(std::span<uint8_t> command, const uint8_t value,
-                        const size_t offset) {
-  command[offset] = to_hex(((value >> 4) & 0x0F));
-  command[offset + 1] = to_hex((value & 0x0F));
+constexpr Packet cmd(char c, const std::array<uint8_t, 4> &r) {
+  Packet p{};
+  p.put(c);
+  for (const auto &v : r) {
+    p.hex<2>(v);
+  }
+  return p.put(CR);
+}
+} // namespace detail
+
+constexpr Packet encode_open() { return detail::cmd('O'); }
+constexpr Packet encode_listen() { return detail::cmd('L'); }
+constexpr Packet encode_close() { return detail::cmd('C'); }
+constexpr Packet encode_poll_single() { return detail::cmd('P'); }
+constexpr Packet encode_poll_all() { return detail::cmd('A'); }
+constexpr Packet encode_flag() { return detail::cmd('F'); }
+constexpr Packet encode_version() { return detail::cmd('V'); }
+constexpr Packet encode_number() { return detail::cmd('N'); }
+
+constexpr Packet encode_setup_bitrate(Bitrate b) { return detail::cmd('S', b); }
+constexpr Packet encode_set_auto_poll(Flag v) { return detail::cmd('X', v); }
+constexpr Packet encode_filter_mode(FilterMode m) {
+  return detail::cmd('W', m);
+}
+constexpr Packet encode_setup_uart(UARTBaud b) { return detail::cmd('U', b); }
+constexpr Packet encode_set_time_stamp(Flag v) { return detail::cmd('Z', v); }
+constexpr Packet encode_auto_startup(AutoStartup m) {
+  return detail::cmd('Q', m);
 }
 
-inline void append_hex3(std::span<uint8_t> command, const uint16_t value,
-                        const size_t offset) {
-  command[offset] = to_hex(((value >> 8) & 0x0F));
-  command[offset + 1] = to_hex(((value >> 4) & 0x0F));
-  command[offset + 2] = to_hex((value & 0x0F));
+constexpr Packet encode_setup_bitrate(const uint8_t btr0, const uint8_t btr1) {
+  return Packet{}.put('s').hex<2>(btr0).hex<2>(btr1).put(CR);
 }
 
-inline void append_hex8(std::span<uint8_t> command, const uint32_t value,
-                        const size_t offset) {
-  command[offset] = to_hex(((value >> 28) & 0x0F));
-  command[offset + 1] = to_hex(((value >> 24) & 0x0F));
-  command[offset + 2] = to_hex(((value >> 20) & 0x0F));
-  command[offset + 3] = to_hex(((value >> 16) & 0x0F));
-  command[offset + 4] = to_hex(((value >> 12) & 0x0F));
-  command[offset + 5] = to_hex(((value >> 8) & 0x0F));
-  command[offset + 6] = to_hex(((value >> 4) & 0x0F));
-  command[offset + 7] = to_hex((value & 0x0F));
+constexpr Packet encode_set_acn_register(const std::array<uint8_t, 4> &r) {
+  return detail::cmd('M', r);
 }
 
-inline std::array<const uint8_t, 2> encode_open() { return {'O', CR}; }
-inline std::array<const uint8_t, 2> encode_listen() { return {'L', CR}; }
-inline std::array<const uint8_t, 2> encode_close() { return {'C', CR}; }
-inline std::array<const uint8_t, 2> encode_poll_single() { return {'P', CR}; }
-inline std::array<const uint8_t, 2> encode_poll_all() { return {'A', CR}; }
-inline std::array<const uint8_t, 2> encode_flag() { return {'F', CR}; }
-inline std::array<const uint8_t, 2> encode_version() { return {'V', CR}; }
-inline std::array<const uint8_t, 2> encode_number() { return {'N', CR}; }
-
-inline std::array<const uint8_t, 3>
-encode_setup_bitrate(const uint8_t n_bitrate) {
-  return {'S', to_hex(n_bitrate), CR};
-}
-inline std::array<const uint8_t, 3> encode_set_auto_poll(const uint8_t enable) {
-  return {'X', to_hex(enable), CR};
-}
-inline std::array<const uint8_t, 3> encode_filter_mode(const uint8_t mode) {
-  return {'W', to_hex(mode), CR};
-}
-inline std::array<const uint8_t, 3> encode_setup_uart(const uint8_t n_baud) {
-  return {'U', to_hex(n_baud), CR};
-}
-inline std::array<const uint8_t, 3>
-encode_set_time_stamp(const uint8_t enable) {
-  return {'Z', to_hex(enable), CR};
-}
-inline std::array<const uint8_t, 3> encode_auto_startup(const uint8_t mode) {
-  return {'Q', to_hex(mode), CR};
+constexpr Packet encode_set_amn_register(const std::array<uint8_t, 4> &r) {
+  return detail::cmd('m', r);
 }
 
-inline std::array<uint8_t, 6> encode_setup_bitrate(const uint8_t btr0,
-                                                   const uint8_t btr1) {
-  std::array<uint8_t, 6> out{};
-  out[0] = 's';
-  append_hex2(out, btr0, 1);
-  append_hex2(out, btr1, 3);
-  out[5] = CR;
-  return out;
+constexpr Packet encode_transmit_standard_rtr_frame(const uint16_t id,
+                                                    const uint8_t dlc) {
+  return Packet{}.put('r').hex<3>(id).hex<1>(dlc).put(CR);
 }
 
-inline std::array<uint8_t, 10> encode_set_acn_register(const uint8_t ac0,
-                                                       const uint8_t ac1,
-                                                       const uint8_t ac2,
-                                                       const uint8_t ac3) {
-  std::array<uint8_t, 10> out{};
-  out[0] = 'M';
-  append_hex2(out, ac0, 1);
-  append_hex2(out, ac1, 3);
-  append_hex2(out, ac2, 5);
-  append_hex2(out, ac3, 7);
-  out[9] = CR;
-  return out;
+constexpr Packet encode_transmit_extended_rtr_frame(const uint32_t id,
+                                                    const uint8_t dlc) {
+  return Packet{}.put('R').hex<8>(id).hex<1>(dlc).put(CR);
 }
 
-inline std::array<uint8_t, 10> encode_set_amn_register(const uint8_t am0,
-                                                       const uint8_t am1,
-                                                       const uint8_t am2,
-                                                       const uint8_t am3) {
-  std::array<uint8_t, 10> out{};
-  out[0] = 'm';
-  append_hex2(out, am0, 1);
-  append_hex2(out, am1, 3);
-  append_hex2(out, am2, 5);
-  append_hex2(out, am3, 7);
-  out[9] = CR;
-  return out;
-}
-
-inline std::array<uint8_t, 6>
-encode_transmit_standard_rtr_frame(const uint16_t id, const uint8_t dlc) {
-  std::array<uint8_t, 6> out{};
-  out[0] = 'r';
-  append_hex3(out, id, 1);
-  append_hex1(out, dlc, 4);
-  out[5] = CR;
-  return out;
-}
-
-inline std::array<uint8_t, 11>
-encode_transmit_extended_rtr_frame(const uint32_t id, const uint8_t dlc) {
-  std::array<uint8_t, 11> out{};
-  out[0] = 'R';
-  append_hex8(out, id, 1);
-  append_hex1(out, dlc, 9);
-  out[10] = CR;
-  return out;
-}
-
-template <uint8_t DLC>
-inline std::array<uint8_t, 2 * DLC + 6>
+constexpr Packet
 encode_transmit_standard_frame(const uint16_t id, const uint8_t dlc,
-                               const std::span<uint8_t, DLC> values) {
-  std::array<uint8_t, 2 * DLC + 6> out{};
-  out[0] = 't';
-  append_hex3(out, id, 1);
-  append_hex1(out, dlc, 4);
-  for (size_t offset = 5; const auto &d : values) {
-    append_hex2(out, d, offset);
-    offset += 2;
+                               const std::array<uint8_t, 8> data) {
+  Packet p{};
+  p.put('t');
+  p.hex<3>(id);
+  p.hex<1>(dlc);
+  for (size_t i = 0; i < dlc; ++i) {
+    p.hex<2>(data[i]);
   }
-  out[out.size() - 1] = CR;
-  return out;
+  p.put(CR);
+  return p;
 }
 
-template <uint8_t DLC>
-inline std::array<uint8_t, 2 * DLC + 11>
+constexpr Packet
 encode_transmit_extended_frame(const uint32_t id, const uint8_t dlc,
-                               const std::span<uint8_t, DLC> values) {
-  std::array<uint8_t, 2 * DLC + 11> out{};
-  out[0] = 'T';
-  append_hex8(out, id, 1);
-  append_hex1(out, dlc, 9);
-  for (size_t offset = 10; const auto &d : values) {
-    append_hex2(out, d, offset);
-    offset += 2;
+                               const std::span<uint8_t, 8> data) {
+  Packet p{};
+  p.put('T');
+  p.hex<8>(id);
+  p.hex<1>(dlc);
+  for (size_t i = 0; i < dlc; ++i) {
+    p.hex<2>(data[i]);
   }
-  out[out.size() - 1] = CR;
-  return out;
+  p.put(CR);
+  return p;
 }
 
 } // namespace can
