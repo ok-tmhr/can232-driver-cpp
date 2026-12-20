@@ -78,8 +78,16 @@ struct Packet {
     return *this;
   }
 
-  template <Uint8Enum E> constexpr Packet put(E v) {
-    return put(static_cast<uint8_t>(v));
+  template <size_t N> constexpr Packet hex(const std::array<uint8_t, N> &data) {
+    for (const auto &d : data) {
+      hex<2>(d);
+    }
+    return *this;
+  }
+
+  template <Uint8Enum E> constexpr Packet &put(E v) {
+    put(static_cast<uint8_t>(v));
+    return *this;
   }
 };
 
@@ -93,6 +101,7 @@ constexpr Packet cmd(char c, const std::array<uint8_t, 4> &r) {
   }
   return p.end();
 }
+
 } // namespace detail
 
 constexpr Packet encode_open() { return Packet('O').end(); }
@@ -123,56 +132,34 @@ constexpr Packet encode_auto_startup(AutoStartup m) {
   return Packet('Q').put(m).end();
 }
 
-constexpr Packet encode_setup_bitrate(const uint8_t btr0, const uint8_t btr1) {
-  return Packet('s').hex<2>(btr0).hex<2>(btr1).end();
+constexpr Packet encode_setup_bitrate(const std::array<uint8_t, 2> btr) {
+  return Packet('s').hex(btr).end();
 }
 
 constexpr Packet encode_set_acn_register(const std::array<uint8_t, 4> &r) {
-  return detail::cmd('M', r);
+  return Packet('M').hex(r).end();
 }
 
 constexpr Packet encode_set_amn_register(const std::array<uint8_t, 4> &r) {
-  return detail::cmd('m', r);
+  return Packet('m').hex(r).end();
 }
 
-constexpr Packet encode_transmit_standard_rtr_frame(const uint16_t id,
-                                                    const uint8_t dlc) {
-  return Packet('r').hex<3>(id).hex<1>(dlc).end();
+template <uint16_t ID, uint8_t DLC> constexpr Packet encode_transmit_rtr() {
+  return Packet('r').hex<3>(ID).hex<1>(DLC).end();
 }
 
-constexpr Packet encode_transmit_extended_rtr_frame(const uint32_t id,
-                                                    const uint8_t dlc) {
-  return Packet('R').hex<8>(id).hex<1>(dlc).end();
+template <uint32_t ID, uint8_t DLC> constexpr Packet encode_transmit_rtr() {
+  return Packet('R').hex<8>(ID).hex<1>(DLC).end();
 }
 
-template <size_t DLC>
-constexpr Packet
-encode_transmit_standard_frame(const uint16_t id,
-                               const std::span<const uint8_t, DLC> data) {
-  Packet p{};
-  p.put('t');
-  p.hex<3>(id);
-  p.hex<1>(static_cast<uint8_t>(data.size()));
-  for (const auto &d : data) {
-    p.hex<2>(d);
-  }
-  p.end();
-  return p;
+template <uint16_t ID, uint8_t DLC>
+constexpr Packet encode_transmit(const std::array<uint8_t, DLC> data) {
+  return Packet('t').hex<3>(ID).hex<1>(DLC).hex(data).end();
 }
 
-template <size_t DLC>
-constexpr Packet
-encode_transmit_extended_frame(const uint32_t id,
-                               const std::span<const uint8_t, DLC> data) {
-  Packet p{};
-  p.put('T');
-  p.hex<8>(id);
-  p.hex<1>(static_cast<uint8_t>(data.size()));
-  for (const auto &d : data) {
-    p.hex<2>(d);
-  }
-  p.end();
-  return p;
+template <uint32_t ID, uint8_t DLC>
+constexpr Packet encode_transmit(const std::array<uint8_t, DLC> data) {
+  return Packet('T').hex<8>(ID).hex<1>(DLC).hex(data).end();
 }
 
 } // namespace can
